@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BloodSeg — Digital Microscopy Segmentation</title>
+
+  <style>
+    /* ------------------------------------------------------------------ */
+    /* Reset + design tokens                                              */
+    /* ------------------------------------------------------------------ */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --bg:           #0f1117;
+      --bg-elevated:  #161924;
+      --bg-card:      #1b1f2c;
+      --border:       #262b3a;
+      --border-soft:  #1f2330;
+      --text:         #e6e8ef;
+      --text-muted:   #8a93a6;
+      --accent:       #00b4a6;
+      --accent-soft:  rgba(0, 180, 166, 0.12);
+      --accent-glow:  rgba(0, 180, 166, 0.35);
+      --danger:       #ff5e6c;
+      --radius:       12px;
+      --radius-lg:    16px;
+      --shadow:       0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Layout                                                              */
+    /* ------------------------------------------------------------------ */
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 48px 24px 96px;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 40px;
+    }
+    header h1 {
+      font-size: 40px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, var(--accent), #5eead4);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    header p {
+      color: var(--text-muted);
+      margin: 8px 0 0;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Upload zone                                                         */
+    /* ------------------------------------------------------------------ */
+    .uploader {
+      background: var(--bg-elevated);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius-lg);
+      padding: 56px 24px;
+      text-align: center;
+      transition: border-color 160ms ease, background 160ms ease;
+      cursor: pointer;
+    }
+    .uploader:hover,
+    .uploader.dragging {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .uploader.has-file {
+      padding: 24px;
+    }
+    .uploader input[type="file"] { display: none; }
+
+    .upload-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 16px;
+      color: var(--accent);
+    }
+    .upload-title {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0 0 6px;
+    }
+    .upload-hint {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
+    .preview-wrap {
+      display: none;
+      margin-top: 20px;
+      align-items: center;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .preview-wrap.visible { display: flex; }
+    .preview-wrap img {
+      max-height: 220px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+    .preview-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: left;
+    }
+    .preview-meta strong { color: var(--text); }
+
+    /* ------------------------------------------------------------------ */
+    /* Action row                                                          */
+    /* ------------------------------------------------------------------ */
+    .actions {
+      margin-top: 24px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+    }
+    .btn {
+      font: inherit;
+      font-weight: 600;
+      padding: 14px 32px;
+      border-radius: var(--radius);
+      border: none;
+      cursor: pointer;
+      transition: transform 80ms ease, box-shadow 160ms ease,
+        background 160ms ease, opacity 160ms ease;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #06241f;
+      box-shadow: 0 6px 20px var(--accent-glow);
+    }
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 10px 28px var(--accent-glow);
+    }
+    .btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--text-muted); }
+
+    /* ------------------------------------------------------------------ */
+    /* Spinner                                                             */
+    /* ------------------------------------------------------------------ */
+    .spinner-wrap {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin-top: 32px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+    .spinner-wrap.visible { display: flex; }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 800ms linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Results                                                             */
+    /* ------------------------------------------------------------------ */
+    .results {
+      display: none;
+      margin-top: 48px;
+      animation: fadeUp 320ms ease-out both;
+    }
+    .results.visible { display: block; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .image-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .image-panel {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+    .image-panel header {
+      padding: 14px 18px;
+      margin: 0;
+      text-align: left;
+      border-bottom: 1px solid var(--border-soft);
+      background: var(--bg-card);
+    }
+    .image-panel header h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      background: none;
+      -webkit-text-fill-color: var(--text-muted);
+    }
+    .image-panel img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+    .stat-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 22px 20px;
+      text-align: center;
+    }
+    .stat-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .stat-value {
+      font-size: 30px;
+      font-weight: 700;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-unit {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-left: 4px;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Toast                                                               */
+    /* ------------------------------------------------------------------ */
+    .toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translate(-50%, 24px);
+      background: var(--bg-card);
+      border: 1px solid var(--danger);
+      color: var(--text);
+      padding: 14px 22px;
+      border-radius: var(--radius);
+      font-size: 14px;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease, transform 200ms ease;
+      max-width: 90vw;
+    }
+    .toast.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    .toast::before {
+      content: "⚠";
+      color: var(--danger);
+      margin-right: 8px;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Responsive                                                          */
+    /* ------------------------------------------------------------------ */
+    @media (max-width: 720px) {
+      .image-grid { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: 1fr; }
+      header h1 { font-size: 32px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <h1>BloodSeg</h1>
+      <p>Digital Microscopy Segmentation</p>
+    </header>
+
+    <!-- Upload zone -->
+    <label class="uploader" id="uploader" for="fileInput">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg" />
+
+      <div id="dropPrompt">
+        <svg class="upload-icon" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <p class="upload-title">Drop microscopy image here</p>
+        <p class="upload-hint">or click to browse — JPEG or PNG</p>
+      </div>
+
+      <div class="preview-wrap" id="previewWrap">
+        <img id="previewImg" alt="Selected microscopy preview" />
+        <div class="preview-meta">
+          <div><strong id="previewName">image.jpg</strong></div>
+          <div id="previewSize">—</div>
+          <div style="margin-top:6px;">Click to choose a different file</div>
+        </div>
+      </div>
+    </label>
+
+    <!-- Actions -->
+    <div class="actions">
+      <button class="btn btn-primary" id="submitBtn" disabled>Run Segmentation</button>
+      <button class="btn btn-ghost" id="resetBtn" type="button" hidden>Reset</button>
+    </div>
+
+    <!-- Spinner -->
+    <div class="spinner-wrap" id="spinner">
+      <div class="spinner" aria-hidden="true"></div>
+      <div>Running inference…</div>
+    </div>
+
+    <!-- Results -->
+    <section class="results" id="results">
+      <div class="image-grid">
+        <div class="image-panel">
+          <header><h2>Original</h2></header>
+          <img id="originalImg" alt="Original microscopy image" />
+        </div>
+        <div class="image-panel">
+          <header><h2>Predicted Mask</h2></header>
+          <img id="overlayImg" alt="Segmentation overlay" />
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-label">Dice Score</div>
+          <div class="stat-value" data-stat="dice">0.000</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Cell Count</div>
+          <div class="stat-value" data-stat="cells">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Inference Time</div>
+          <div class="stat-value" data-stat="time">0<span class="stat-unit">ms</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="alert"></div>
+
+  <script>
+    // -------------------------------------------------------------------
+    // DOM references
+    // -------------------------------------------------------------------
+    const uploader     = document.getElementById('uploader');
+    const fileInput    = document.getElementById('fileInput');
+    const dropPrompt   = document.getElementById('dropPrompt');
+    const previewWrap  = document.getElementById('previewWrap');
+    const previewImg   = document.getElementById('previewImg');
+    const previewName  = document.getElementById('previewName');
+    const previewSize  = document.getElementById('previewSize');
+    const submitBtn    = document.getElementById('submitBtn');
+    const resetBtn     = document.getElementById('resetBtn');
+    const spinner      = document.getElementById('spinner');
+    const results      = document.getElementById('results');
+    const originalImg  = document.getElementById('originalImg');
+    const overlayImg   = document.getElementById('overlayImg');
+    const toast        = document.getElementById('toast');
+
+    let selectedFile = null;
+    let selectedObjectURL = null;
+
+    // -------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------
+    function formatBytes(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function showToast(message, durationMs = 4000) {
+      toast.textContent = message;
+      toast.classList.add('visible');
+      // ::before pseudo-element provides the warning icon; textContent
+      // wipes it so we re-add by toggling the class on the host element.
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove('visible'), durationMs);
+    }
+
+    function setBusy(isBusy) {
+      submitBtn.disabled = isBusy || !selectedFile;
+      spinner.classList.toggle('visible', isBusy);
+    }
+
+    function resetAll() {
+      selectedFile = null;
+      if (selectedObjectURL) {
+        URL.revokeObjectURL(selectedObjectURL);
+        selectedObjectURL = null;
+      }
+      fileInput.value = '';
+      previewImg.removeAttribute('src');
+      previewWrap.classList.remove('visible');
+      uploader.classList.remove('has-file');
+      dropPrompt.style.display = '';
+      submitBtn.disabled = true;
+      results.classList.remove('visible');
+      resetBtn.hidden = true;
+    }
+
+    // -------------------------------------------------------------------
+    // File selection: input + drag-and-drop
+    // -------------------------------------------------------------------
+    function acceptFile(file) {
+      if (!file) return;
+      if (!/^image\/(png|jpe?g)$/i.test(file.type)) {
+        showToast('Please choose a JPEG or PNG image.');
+        return;
+      }
+      if (selectedObjectURL) URL.revokeObjectURL(selectedObjectURL);
+      selectedFile = file;
+      selectedObjectURL = URL.createObjectURL(file);
+
+      previewImg.src = selectedObjectURL;
+      previewName.textContent = file.name;
+      previewSize.textContent = formatBytes(file.size);
+      previewWrap.classList.add('visible');
+      dropPrompt.style.display = 'none';
+      uploader.classList.add('has-file');
+      submitBtn.disabled = false;
+    }
+
+    fileInput.addEventListener('change', (e) => {
+      acceptFile(e.target.files && e.target.files[0]);
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      uploader.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        uploader.classList.add('dragging');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      uploader.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        uploader.classList.remove('dragging');
+      });
+    });
+    uploader.addEventListener('drop', (e) => {
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      acceptFile(file);
+    });
+
+    resetBtn.addEventListener('click', resetAll);
+
+    // -------------------------------------------------------------------
+    // Submit -> POST /predict
+    // -------------------------------------------------------------------
+    submitBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      setBusy(true);
+      results.classList.remove('visible');
+
+      const form = new FormData();
+      form.append('file', selectedFile);
+
+      try {
+        const res = await fetch('/predict', { method: 'POST', body: form });
+        if (!res.ok) {
+          let detail = `Request failed (${res.status})`;
+          try {
+            const errBody = await res.json();
+            if (errBody && errBody.detail) detail = errBody.detail;
+          } catch (_) { /* ignore body parse errors */ }
+          throw new Error(detail);
+        }
+
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        showToast(err.message || 'Inference failed.');
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    // -------------------------------------------------------------------
+    // Render
+    // -------------------------------------------------------------------
+    function renderResults(data) {
+      // Original image: reuse the local object URL so we don't make a
+      // second copy of it in memory.
+      originalImg.src = selectedObjectURL;
+      overlayImg.src = `data:image/png;base64,${data.overlay_b64}`;
+
+      results.classList.add('visible');
+      resetBtn.hidden = false;
+
+      animateStat(
+        document.querySelector('[data-stat="dice"]'),
+        data.dice_score,
+        { decimals: 3, durationMs: 900 }
+      );
+      animateStat(
+        document.querySelector('[data-stat="cells"]'),
+        data.cell_count,
+        { decimals: 0, durationMs: 900 }
+      );
+      animateStat(
+        document.querySelector('[data-stat="time"]'),
+        data.inference_time_ms,
+        { decimals: 0, durationMs: 900, suffix: '<span class="stat-unit">ms</span>' }
+      );
+    }
+
+    /**
+     * Animate a numeric value from 0 to `target` using requestAnimationFrame
+     * with an ease-out cubic curve.
+     */
+    function animateStat(el, target, opts) {
+      const decimals = opts.decimals ?? 0;
+      const durationMs = opts.durationMs ?? 800;
+      const suffix = opts.suffix ?? '';
+
+      const start = performance.now();
+      const fmt = (v) => v.toFixed(decimals) + suffix;
+
+      function tick(now) {
+        const elapsed = now - start;
+        const t = Math.min(1, elapsed / durationMs);
+        const eased = 1 - Math.pow(1 - t, 3); // easeOutCubic
+        const value = target * eased;
+        el.innerHTML = fmt(value);
+        if (t < 1) requestAnimationFrame(tick);
+        else el.innerHTML = fmt(target);
+      }
+      requestAnimationFrame(tick);
+    }
+  </script>
+</body>
+</html>

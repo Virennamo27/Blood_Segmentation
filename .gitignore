@@ -1,0 +1,25 @@
+# Data + model artifacts (regenerable, often huge)
+data/raw/
+checkpoints/
+
+# Secrets
+.env
+
+# Python bytecode / caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Weights & Biases local cache
+.wandb/
+wandb/
+
+# Virtual environments
+venv/
+.venv/
+
+# Build artifacts
+dist/
+build/
+*.egg-info/

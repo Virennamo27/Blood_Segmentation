@@ -1,0 +1,13 @@
+# Heavy / regenerable artifacts
+data/raw/
+notebooks/
+
+# Python build/runtime junk
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Version control
+.git/
+.gitignore
